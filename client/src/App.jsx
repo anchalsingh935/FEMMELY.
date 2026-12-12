@@ -10,6 +10,7 @@ function App() {
   const [user, setUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [formData, setFormData] = useState({
+    role:"patient",
     name: "",
     email: "",
     password: "",
@@ -58,13 +59,14 @@ function App() {
       [e.target.name]: e.target.value,
     });
   };
-
+  
   const handleSubmit = async (e) => {
     e.preventDefault();
 
     setMessage("");
     setError("");
     setLoading(true);
+
 
     try {
       const endpoint = isLogin ? "/login" : "/signup";
@@ -86,6 +88,7 @@ function App() {
       );
 
       setFormData({
+        role:"",
         name: "",
         email: "",
         password: "",
@@ -127,6 +130,8 @@ if (isAuthenticated) {
     />
   );
 }
+
+
 
   return (
     <div className="min-h-screen bg-[#fff8f7] flex items-center justify-center px-4 py-10">
@@ -190,7 +195,23 @@ if (isAuthenticated) {
         <form onSubmit={handleSubmit} className="space-y-4">
 
           {!isLogin && (
-            <div>
+            <div> 
+              <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+              Your Role
+              </label>
+
+              <select
+                name="role"
+                value={formData.role}
+                onChange={handleChange}
+                className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-pink-500"
+              >
+                <option value="en">doctor</option>
+                <option value="hi">patient</option>
+              </select>
+            </div>
+
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Your Name
               </label>

@@ -13,10 +13,12 @@ import {
 } from "lucide-react";
 import ChatAssistant from "./ChatAssistant";
 import ChatHistory from "./ChatHistory";
+import FindDoctors from "./FindDoctors";
 function Dashboard({ onLogout, user }) {
     const [showChat, setShowChat] = useState(false);
     const [showHistory, setShowHistory] = useState(false);
     const [selectedConversationId, setSelectedConversationId] = useState(null);
+    const [showDoctors, setShowDoctors] = useState(false);
 
     if (showChat) {
         return (
@@ -38,6 +40,12 @@ function Dashboard({ onLogout, user }) {
                 }}
             />
         );
+    }
+    
+    if(showDoctors){
+        return (
+            <FindDoctors/>
+        )
     }
 
     return (
@@ -73,10 +81,12 @@ function Dashboard({ onLogout, user }) {
                         Chat History
                     </button>
 
-                    <a className="flex items-center gap-3 text-gray-600 p-3 rounded-xl hover:bg-pink-50">
+                    <button 
+                        onClick={()=>setShowDoctors(true)}
+                        className="flex items-center gap-3 text-gray-600 p-3 rounded-xl hover:bg-pink-50">
                         <Stethoscope size={20} />
                         Find Doctors
-                    </a>
+                    </button>
 
                     <a className="flex items-center gap-3 text-gray-600 p-3 rounded-xl hover:bg-pink-50">
                         <BookHeart size={20} />
