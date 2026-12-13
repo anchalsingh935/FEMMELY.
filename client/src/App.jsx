@@ -207,8 +207,8 @@ if (isAuthenticated) {
                 onChange={handleChange}
                 className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-pink-500"
               >
-                <option value="en">doctor</option>
-                <option value="hi">patient</option>
+                <option value="doctor">doctor</option>
+                <option value="patient">patient</option>
               </select>
             </div>
 
