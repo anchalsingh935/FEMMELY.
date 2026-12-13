@@ -1,5 +1,6 @@
 
 import React, { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import axios from "axios";
 
 import {
@@ -30,13 +31,17 @@ const FindDoctors = () => {
   const [consultationType, setConsultationType] = useState("VIDEO");
   const [booking, setBooking] = useState(false);
 
+  const [appointments, setAppointments] = useState([]);
+  const [appointmentsLoading, setAppointmentsLoading] = useState(true);
+  // const navigate = useNavigate();
+
   // Fetch doctors from backend
   useEffect(() => {
     const fetchDoctors = async () => {
       try {
         setLoading(true);
 
-        const token = localStorage.getItem("token");
+        const token = localStorage.getItem("femmelyToken");
 
         const response = await axios.get(
           "http://localhost:5000/api/doctors",
@@ -98,53 +103,82 @@ const FindDoctors = () => {
   }, [doctors, search, specialization]);
 
   // Book appointment
-  const handleBooking = async (e) => {
-    e.preventDefault();
+   const handleBooking = async (e) => {
+  e.preventDefault();
 
-    if (!appointmentDate || !appointmentTime) {
-      alert("Please select appointment date and time.");
-      return;
-    }
+  if (!appointmentDate || !appointmentTime) {
+    alert("Please select appointment date and time.");
+    return;
+  }
 
-    try {
-      setBooking(true);
+  try {
+    setBooking(true);
 
-      const token = localStorage.getItem("token");
+    const token = localStorage.getItem("femmelyToken");
 
-      await axios.post(
-        "http://localhost:5000/api/appointments",
-        {
-          doctorId: selectedDoctor._id,
-          appointmentDate,
-          timeSlot: appointmentTime,
-          consultationType
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`
-          }
+    const response = await axios.post(
+      "http://localhost:5000/api/appointments",
+      {
+        doctorId: selectedDoctor._id,
+        appointmentDate,
+        timeSlot: appointmentTime,
+        consultationType
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${token}`
         }
-      );
+      }
+    );
 
-      alert("Appointment request submitted successfully!");
+    alert("Appointment booked successfully!");
 
-      setSelectedDoctor(null);
-      setAppointmentDate("");
-      setAppointmentTime("");
-      setConsultationType("VIDEO");
+    // Refresh appointments immediately
+    await fetchAppointments();
 
-    } catch (err) {
-      console.error("Booking error:", err);
+    setSelectedDoctor(null);
+    setAppointmentDate("");
+    setAppointmentTime("");
+    setConsultationType("VIDEO");
 
-      alert(
-        err.response?.data?.message ||
-        "Unable to book appointment. Please try again."
-      );
+  } catch (err) {
+    console.error("Booking error:", err);
 
-    } finally {
-      setBooking(false);
-    }
-  };
+    alert(
+      err.response?.data?.message ||
+      "Unable to book appointment. Please try again."
+    );
+
+  } finally {
+    setBooking(false);
+  }};
+
+  // fetech appointments
+  const fetchAppointments = async () => {
+  try {
+    const token = localStorage.getItem("femmelyToken");
+
+    const response = await axios.get(
+      "http://localhost:5000/api/appointments/my-appointments",
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    setAppointments(response.data.appointments || response.data || []);
+  } 
+  catch (err) {
+    console.error("Error fetching appointments:", err);
+  } 
+  finally {
+    setAppointmentsLoading(false);
+  }};
+
+  useEffect(() => {
+  fetchAppointments();
+  }, []);
 
   const today = new Date().toLocaleDateString("en-CA");
 
@@ -448,6 +482,156 @@ const FindDoctors = () => {
 
       )}
 
+
+{/* MY APPOINTMENTS SECTION */}
+
+<div className="mt-12 px-1">
+
+  <div className="flex justify-between items-center mb-6">
+
+    <div>
+      <h2 className="text-2xl font-bold text-[#253247]">
+        My Appointments
+      </h2>
+
+      <p className="text-sm text-gray-500 mt-1">
+        Manage your upcoming doctor consultations.
+      </p>
+    </div>
+
+    <span className="text-sm text-pink-600 font-semibold">
+      {appointments.length} Appointments
+    </span>
+
+  </div>
+
+  {appointmentsLoading ? (
+
+    <div className="text-center py-10 text-gray-400">
+      Loading your appointments...
+    </div>
+
+  ) : appointments.length === 0 ? (
+
+    <div className="bg-white border border-pink-100 rounded-2xl
+                    text-center py-12">
+
+      <CalendarDays
+        size={40}
+        className="mx-auto text-pink-400 mb-3"
+      />
+
+      <h3 className="font-bold text-lg">
+        No Appointments Yet
+      </h3>
+
+      <p className="text-sm text-gray-500 mt-2">
+        Book an appointment with a doctor to see it here.
+      </p>
+
+    </div>
+
+  ) : (
+
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+
+      {appointments.map((appointment) => {
+
+        const doctor = appointment.doctorId;
+
+        return (
+
+          <div
+            key={appointment._id}
+            className="bg-white border border-pink-100
+                       rounded-2xl p-5 shadow-sm"
+          >
+
+            <div className="flex justify-between items-start">
+
+              <div>
+                <h3 className="font-bold text-lg">
+                  {doctor?.name || "Doctor"}
+                </h3>
+
+                <p className="text-pink-600 text-sm mt-1">
+                  {doctor?.specialization || "Specialist"}
+                </p>
+              </div>
+
+              <span className={`text-xs font-semibold px-3 py-2
+                rounded-full ${
+                  appointment.status === "confirmed"
+                    ? "bg-green-100 text-green-700"
+                    : appointment.status === "cancelled"
+                    ? "bg-red-100 text-red-600"
+                    : "bg-yellow-100 text-yellow-700"
+                }`}>
+                {appointment.status}
+              </span>
+
+            </div>
+
+            <div className="space-y-3 mt-5 text-sm text-gray-500">
+
+              <p className="flex items-center gap-2">
+                <CalendarDays size={17} className="text-pink-500" />
+
+                {new Date(
+                  appointment.appointmentDate
+                ).toLocaleDateString("en-IN", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric"
+                })}
+              </p>
+
+              <p className="flex items-center gap-2">
+                <Clock size={17} className="text-pink-500" />
+
+                {appointment.timeSlot}
+              </p>
+
+              <p className="flex items-center gap-2">
+                <Video size={17} className="text-pink-500" />
+
+                {appointment.consultationType === "VIDEO"
+                  ? "Video Consultation"
+                  : "In-person Consultation"}
+              </p>
+
+            </div>
+
+            {appointment.status === "confirmed" &&
+             appointment.consultationType === "VIDEO" && (
+
+              <button
+                onClick={() => {
+                  navigate(`/video-call/${appointment._id}`);
+                }}
+                className="w-full mt-5 flex items-center
+                           justify-center gap-2 bg-gradient-to-r
+                           from-pink-500 to-rose-400 text-white
+                           font-semibold py-3 rounded-xl
+                           hover:opacity-90"
+              >
+                <Video size={18} />
+                Join Consultation
+              </button>
+
+            )}
+
+          </div>
+
+        );
+
+      })}
+
+    </div>
+
+  )}
+
+</div>
 
       {/* APPOINTMENT BOOKING MODAL */}
       {selectedDoctor && (
