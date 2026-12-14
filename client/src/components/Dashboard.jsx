@@ -10,15 +10,18 @@ import {
     Menu,
     Sparkles,
     ArrowRight,
+    CalendarDays,
 } from "lucide-react";
 import ChatAssistant from "./ChatAssistant";
 import ChatHistory from "./ChatHistory";
 import FindDoctors from "./FindDoctors";
+import MyAppointments from "./MyAppointments";
 function Dashboard({ onLogout, user }) {
     const [showChat, setShowChat] = useState(false);
     const [showHistory, setShowHistory] = useState(false);
     const [selectedConversationId, setSelectedConversationId] = useState(null);
     const [showDoctors, setShowDoctors] = useState(false);
+    const [showAppointments, setShowAppointments] = useState(false);
 
     if (showChat) {
         return (
@@ -42,6 +45,10 @@ function Dashboard({ onLogout, user }) {
         );
     }
     
+    if (showAppointments) {
+        return <MyAppointments onBack={() => setShowAppointments(false)} />;
+    }
+
     if(showDoctors){
         return (
             <FindDoctors/>
@@ -86,6 +93,14 @@ function Dashboard({ onLogout, user }) {
                         className="flex items-center gap-3 text-gray-600 p-3 rounded-xl hover:bg-pink-50">
                         <Stethoscope size={20} />
                         Find Doctors
+                    </button>
+
+                    <button
+                        onClick={() => setShowAppointments(true)}
+                        className="w-full flex items-center gap-3 text-gray-600 p-3 rounded-xl hover:bg-pink-50"
+                    >
+                        <CalendarDays size={20} />
+                        My Appointments
                     </button>
 
                     <a className="flex items-center gap-3 text-gray-600 p-3 rounded-xl hover:bg-pink-50">

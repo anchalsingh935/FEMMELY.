@@ -1,6 +1,4 @@
-
 import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import axios from "axios";
 
 import {
@@ -14,8 +12,21 @@ import {
   X,
   UserRound,
   ArrowRight,
-  LoaderCircle
+  LoaderCircle,
+  Filter,
+  RotateCcw
 } from "lucide-react";
+
+const API_URL = "http://localhost:5000/api";
+
+const initialFilters = {
+  city: "All",
+  specialization: "All",
+  gender: "All",
+  mode: "All",
+  language: "All",
+  maxFee: ""
+};
 
 const FindDoctors = () => {
   const [doctors, setDoctors] = useState([]);
@@ -23,7 +34,7 @@ const FindDoctors = () => {
   const [error, setError] = useState("");
 
   const [search, setSearch] = useState("");
-  const [specialization, setSpecialization] = useState("All");
+  const [filters, setFilters] = useState(initialFilters);
 
   const [selectedDoctor, setSelectedDoctor] = useState(null);
   const [appointmentDate, setAppointmentDate] = useState("");
@@ -31,160 +42,240 @@ const FindDoctors = () => {
   const [consultationType, setConsultationType] = useState("VIDEO");
   const [booking, setBooking] = useState(false);
 
-  const [appointments, setAppointments] = useState([]);
-  const [appointmentsLoading, setAppointmentsLoading] = useState(true);
-  // const navigate = useNavigate();
-
   // Fetch doctors from backend
-  useEffect(() => {
-    const fetchDoctors = async () => {
-      try {
-        setLoading(true);
+  const fetchDoctors = async () => {
+    try {
+      setLoading(true);
+      setError("");
 
-        const token = localStorage.getItem("femmelyToken");
+      const token = localStorage.getItem("femmelyToken");
 
-        const response = await axios.get(
-          "http://localhost:5000/api/doctors",
-          {
-            headers: {
-              Authorization: `Bearer ${token}`
-            }
+      const response = await axios.get(
+        `${API_URL}/doctors`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`
           }
-        );
+        }
+      );
 
-        setDoctors(
-          response.data.doctors || response.data || []
-        );
+      const doctorData =
+        response.data.doctors || response.data || [];
 
-      } catch (err) {
-        console.error("Error fetching doctors:", err);
+      setDoctors(Array.isArray(doctorData) ? doctorData : []);
 
-        setError(
-          err.response?.data?.message ||
-          "Unable to fetch doctors. Please try again."
-        );
+    } catch (err) {
+      console.error("Error fetching doctors:", err);
 
-      } finally {
-        setLoading(false);
-      }
-    };
+      setError(
+        err.response?.data?.message ||
+        "Unable to fetch doctors. Please try again."
+      );
 
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
     fetchDoctors();
   }, []);
 
-  // Get available specializations
-  const specializations = useMemo(() => {
-    return [
-      "All",
+  // Update individual filters
+  const handleFilterChange = (name, value) => {
+    setFilters(prev => ({
+      ...prev,
+      [name]: value
+    }));
+  };
+
+  // Reset all filters
+  const resetFilters = () => {
+    setSearch("");
+    setFilters(initialFilters);
+  };
+
+  // Extract unique filter options from doctors
+  const filterOptions = useMemo(() => {
+    const getUniqueValues = (values) => [
       ...new Set(
-        doctors
-          .map(doctor => doctor.specialization)
-          .filter(Boolean)
+        values
+          .flat()
+          .filter(value => value && String(value).trim())
+          .map(value => String(value).trim())
       )
     ];
+
+    return {
+      cities: getUniqueValues(
+        doctors.map(doctor => doctor.city || doctor.location)
+      ),
+
+      specializations: getUniqueValues(
+        doctors.map(doctor => doctor.specialization)
+      ),
+
+      genders: getUniqueValues(
+        doctors.map(doctor => doctor.gender)
+      ),
+
+      modes: getUniqueValues(
+        doctors.map(doctor =>
+          doctor.consultationMode ||
+          doctor.mode ||
+          doctor.consultationType
+        )
+      ),
+
+      languages: getUniqueValues(
+        doctors.map(doctor => doctor.languages || doctor.language)
+      )
+    };
   }, [doctors]);
 
-  // Search and filter doctors
+  // Filter doctors
   const filteredDoctors = useMemo(() => {
     return doctors.filter(doctor => {
       const doctorName =
         doctor.name || doctor.userId?.name || "";
 
+      const specialization =
+        doctor.specialization || "";
+
+      const city =
+        doctor.city || doctor.location || "";
+
+      const gender =
+        doctor.gender || "";
+
+      const mode =
+        doctor.consultationMode ||
+        doctor.mode ||
+        doctor.consultationType ||
+        "";
+
+      const languages = Array.isArray(doctor.languages)
+        ? doctor.languages
+        : doctor.language
+          ? [doctor.language]
+          : [];
+
+      const fee = Number(
+        doctor.consultationFee ?? doctor.fee ?? 0
+      );
+
+      // Search by name or specialization
+      const searchValue = search.toLowerCase().trim();
+
       const matchesSearch =
-        doctorName.toLowerCase().includes(search.toLowerCase()) ||
-        doctor.specialization?.toLowerCase().includes(search.toLowerCase());
+        doctorName.toLowerCase().includes(searchValue) ||
+        specialization.toLowerCase().includes(searchValue);
 
+      // City filter
+      const matchesCity =
+        filters.city === "All" ||
+        city.toLowerCase() === filters.city.toLowerCase();
+
+      // Specialization filter
       const matchesSpecialization =
-        specialization === "All" ||
-        doctor.specialization === specialization;
+        filters.specialization === "All" ||
+        specialization === filters.specialization;
 
-      return matchesSearch && matchesSpecialization;
+      // Gender filter
+      const matchesGender =
+        filters.gender === "All" ||
+        gender.toLowerCase() === filters.gender.toLowerCase();
+
+      // Consultation mode filter
+      const matchesMode =
+        filters.mode === "All" ||
+        mode.toLowerCase() === filters.mode.toLowerCase();
+
+      // Language filter
+      const matchesLanguage =
+        filters.language === "All" ||
+        languages.some(
+          language =>
+            String(language).toLowerCase() ===
+            filters.language.toLowerCase()
+        );
+
+      // Maximum fee filter
+      const matchesFee =
+        filters.maxFee === "" ||
+        fee <= Number(filters.maxFee);
+
+      return (
+        matchesSearch &&
+        matchesCity &&
+        matchesSpecialization &&
+        matchesGender &&
+        matchesMode &&
+        matchesLanguage &&
+        matchesFee
+      );
     });
-  }, [doctors, search, specialization]);
+  }, [doctors, search, filters]);
 
   // Book appointment
-   const handleBooking = async (e) => {
-  e.preventDefault();
+  const handleBooking = async (e) => {
+    e.preventDefault();
 
-  if (!appointmentDate || !appointmentTime) {
-    alert("Please select appointment date and time.");
-    return;
-  }
+    if (!selectedDoctor || !appointmentDate || !appointmentTime) {
+      alert("Please select appointment date and time.");
+      return;
+    }
 
-  try {
-    setBooking(true);
+    try {
+      setBooking(true);
 
-    const token = localStorage.getItem("femmelyToken");
+      const token = localStorage.getItem("femmelyToken");
 
-    const response = await axios.post(
-      "http://localhost:5000/api/appointments",
-      {
-        doctorId: selectedDoctor._id,
-        appointmentDate,
-        timeSlot: appointmentTime,
-        consultationType
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${token}`
-        }
+      if (!token) {
+        alert("Please login before booking an appointment.");
+        return;
       }
-    );
 
-    alert("Appointment booked successfully!");
-
-    // Refresh appointments immediately
-    await fetchAppointments();
-
-    setSelectedDoctor(null);
-    setAppointmentDate("");
-    setAppointmentTime("");
-    setConsultationType("VIDEO");
-
-  } catch (err) {
-    console.error("Booking error:", err);
-
-    alert(
-      err.response?.data?.message ||
-      "Unable to book appointment. Please try again."
-    );
-
-  } finally {
-    setBooking(false);
-  }};
-
-  // fetech appointments
-  const fetchAppointments = async () => {
-  try {
-    const token = localStorage.getItem("femmelyToken");
-
-    const response = await axios.get(
-      "http://localhost:5000/api/appointments/my-appointments",
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
+      await axios.post(
+        `${API_URL}/appointments`,
+        {
+          doctorId: selectedDoctor._id,
+          appointmentDate,
+          timeSlot: appointmentTime,
+          consultationType
         },
-      }
-    );
+        {
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
+        }
+      );
 
-    setAppointments(response.data.appointments || response.data || []);
-  } 
-  catch (err) {
-    console.error("Error fetching appointments:", err);
-  } 
-  finally {
-    setAppointmentsLoading(false);
-  }};
+      alert("Appointment booked successfully!");
 
-  useEffect(() => {
-  fetchAppointments();
-  }, []);
+      // Reset booking form
+      setSelectedDoctor(null);
+      setAppointmentDate("");
+      setAppointmentTime("");
+      setConsultationType("VIDEO");
 
+    } catch (err) {
+      console.error("Booking error:", err);
+
+      alert(
+        err.response?.data?.message ||
+        "Unable to book appointment. Please try again."
+      );
+
+    } finally {
+      setBooking(false);
+    }
+  };
+
+  // Today's date
   const today = new Date().toLocaleDateString("en-CA");
 
   return (
-
-    // Main container: 10px left and right margin
     <div className="min-h-screen w-[calc(100%_-_20px)] mx-[10px] box-border bg-[#fffafa] text-[#253247] pb-8">
 
       {/* PAGE HEADING */}
@@ -224,7 +315,6 @@ const FindDoctors = () => {
         </div>
       </div>
 
-
       {/* PINK BANNER */}
       <div className="w-full bg-gradient-to-r from-pink-500 to-rose-400 rounded-2xl p-7 md:p-10 text-white mb-9 flex justify-between items-center overflow-hidden">
 
@@ -253,24 +343,22 @@ const FindDoctors = () => {
 
       </div>
 
+      {/* SEARCH SECTION */}
+      <div className="mb-6 px-1">
 
-      {/* SEARCH AND FILTER SECTION */}
-      <div className="flex flex-col lg:flex-row justify-between lg:items-center gap-5 mb-7 px-1">
-
-        <div>
+        <div className="mb-4">
           <h2 className="text-xl font-bold">
             Explore Doctors
           </h2>
 
           <p className="text-sm text-gray-500 mt-1">
-            Find the right specialist for your needs.
+            Search for doctors and find the right specialist.
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+        <div className="flex flex-col sm:flex-row gap-3">
 
-          {/* Search input */}
-          <div className="flex items-center gap-3 bg-white border border-pink-100 rounded-xl px-4 py-3 w-full sm:w-80">
+          <div className="flex items-center gap-3 bg-white border border-pink-100 rounded-xl px-4 py-3 flex-1">
 
             <Search size={19} className="text-pink-500 shrink-0" />
 
@@ -279,32 +367,165 @@ const FindDoctors = () => {
               placeholder="Search doctor or specialization..."
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="w-full min-w-0 outline-none text-sm bg-transparent"
+              className="w-full outline-none text-sm bg-transparent"
             />
 
           </div>
 
-          {/* Specialization filter */}
-          <select
-            value={specialization}
-            onChange={e => setSpecialization(e.target.value)}
-            className="bg-white border border-pink-100 rounded-xl px-4 py-3 text-sm outline-none focus:border-pink-400 w-full sm:w-auto"
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="flex items-center justify-center gap-2 border border-pink-200 text-pink-600 px-5 py-3 rounded-xl hover:bg-pink-50 text-sm font-semibold"
           >
-
-            {specializations.map(item => (
-              <option key={item} value={item}>
-                {item === "All"
-                  ? "All Specializations"
-                  : item}
-              </option>
-            ))}
-
-          </select>
+            <RotateCcw size={16} />
+            Reset Filters
+          </button>
 
         </div>
-
       </div>
 
+      {/* FILTER SECTION */}
+      <div className="bg-white border border-pink-100 rounded-2xl p-5 mb-8 shadow-sm">
+
+        <div className="flex items-center gap-2 mb-5">
+          <Filter size={19} className="text-pink-500" />
+
+          <h3 className="font-bold text-lg">
+            Filter Doctors
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+
+          {/* CITY */}
+          <div>
+            <label className="block text-sm font-semibold mb-2">
+              City
+            </label>
+
+            <select
+              value={filters.city}
+              onChange={e => handleFilterChange("city", e.target.value)}
+              className="w-full border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-pink-400"
+            >
+              <option value="All">All Cities</option>
+
+              {filterOptions.cities.map(city => (
+                <option key={city} value={city}>
+                  {city}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* SPECIALIZATION */}
+          <div>
+            <label className="block text-sm font-semibold mb-2">
+              Specialization
+            </label>
+
+            <select
+              value={filters.specialization}
+              onChange={e =>
+                handleFilterChange("specialization", e.target.value)
+              }
+              className="w-full border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-pink-400"
+            >
+              <option value="All">All Specializations</option>
+
+              {filterOptions.specializations.map(item => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* GENDER */}
+          <div>
+            <label className="block text-sm font-semibold mb-2">
+              Gender
+            </label>
+
+            <select
+              value={filters.gender}
+              onChange={e => handleFilterChange("gender", e.target.value)}
+              className="w-full border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-pink-400"
+            >
+              <option value="All">All Genders</option>
+
+              {filterOptions.genders.map(gender => (
+                <option key={gender} value={gender}>
+                  {gender}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* CONSULTATION MODE */}
+          <div>
+            <label className="block text-sm font-semibold mb-2">
+              Consultation Mode
+            </label>
+
+            <select
+              value={filters.mode}
+              onChange={e => handleFilterChange("mode", e.target.value)}
+              className="w-full border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-pink-400"
+            >
+              <option value="All">All Modes</option>
+
+              {filterOptions.modes.map(mode => (
+                <option key={mode} value={mode}>
+                  {mode}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* LANGUAGE */}
+          <div>
+            <label className="block text-sm font-semibold mb-2">
+              Language
+            </label>
+
+            <select
+              value={filters.language}
+              onChange={e =>
+                handleFilterChange("language", e.target.value)
+              }
+              className="w-full border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-pink-400"
+            >
+              <option value="All">All Languages</option>
+
+              {filterOptions.languages.map(language => (
+                <option key={language} value={language}>
+                  {language}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* MAXIMUM FEE */}
+          <div>
+            <label className="block text-sm font-semibold mb-2">
+              Maximum Consultation Fee (₹)
+            </label>
+
+            <input
+              type="number"
+              min="0"
+              placeholder="Enter maximum fee"
+              value={filters.maxFee}
+              onChange={e =>
+                handleFilterChange("maxFee", e.target.value)
+              }
+              className="w-full border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-pink-400"
+            />
+          </div>
+
+        </div>
+      </div>
 
       {/* DOCTORS RESULT HEADING */}
       <div className="flex justify-between items-center mb-5 px-1">
@@ -318,7 +539,6 @@ const FindDoctors = () => {
         </span>
 
       </div>
-
 
       {/* LOADING STATE */}
       {loading ? (
@@ -338,18 +558,23 @@ const FindDoctors = () => {
 
       ) : error ? (
 
-        // ERROR STATE
         <div className="text-center py-20 bg-white rounded-xl border border-pink-50">
 
           <p className="text-red-500">
             {error}
           </p>
 
+          <button
+            onClick={fetchDoctors}
+            className="mt-4 px-5 py-2 bg-pink-500 text-white rounded-lg"
+          >
+            Try Again
+          </button>
+
         </div>
 
       ) : filteredDoctors.length === 0 ? (
 
-        // EMPTY STATE
         <div className="text-center py-20 bg-white rounded-xl border border-pink-50">
 
           <Stethoscope
@@ -362,14 +587,14 @@ const FindDoctors = () => {
           </h3>
 
           <p className="text-gray-500 text-sm mt-2">
-            Try another search or specialization.
+            Try changing your search or filters.
           </p>
 
         </div>
 
       ) : (
 
-        // DOCTORS GRID
+        /* DOCTORS GRID */
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 w-full">
 
           {filteredDoctors.map(doctor => (
@@ -379,7 +604,7 @@ const FindDoctors = () => {
               className="min-w-0 w-full bg-white rounded-2xl border border-pink-100 shadow-sm overflow-hidden hover:shadow-lg hover:-translate-y-1 transition-all duration-300"
             >
 
-              {/* DOCTOR IMAGE SECTION */}
+              {/* DOCTOR IMAGE */}
               <div className="bg-pink-50 p-5 flex justify-between items-center gap-2">
 
                 <div className="w-16 h-16 rounded-full bg-pink-100 flex items-center justify-center overflow-hidden text-pink-600 shrink-0">
@@ -406,7 +631,6 @@ const FindDoctors = () => {
 
               </div>
 
-
               {/* DOCTOR INFORMATION */}
               <div className="p-5">
 
@@ -422,14 +646,13 @@ const FindDoctors = () => {
                   {doctor.qualification || "Qualified Medical Professional"}
                 </p>
 
-
                 {/* EXPERIENCE AND LOCATION */}
                 <div className="space-y-3 py-5 mt-3 border-b border-gray-100">
 
                   <p className="flex items-center gap-2 text-sm text-gray-500">
                     <Clock size={16} className="text-pink-500 shrink-0" />
 
-                    {doctor.experience ?? 0} Years Experience
+                    {doctor.experience ?? doctor.experienceYears ?? 0} Years Experience
                   </p>
 
                   <p className="flex items-center gap-2 text-sm text-gray-500">
@@ -440,7 +663,6 @@ const FindDoctors = () => {
 
                 </div>
 
-
                 {/* FEE AND CONSULTATION TYPE */}
                 <div className="flex justify-between items-center gap-2 py-4">
 
@@ -450,7 +672,7 @@ const FindDoctors = () => {
                     </p>
 
                     <h3 className="text-xl font-bold mt-1">
-                      ₹{doctor.consultationFee ?? "N/A"}
+                      ₹{doctor.consultationFee ?? doctor.fee ?? "N/A"}
                     </h3>
                   </div>
 
@@ -461,9 +683,9 @@ const FindDoctors = () => {
 
                 </div>
 
-
-                {/* BOOK APPOINTMENT BUTTON */}
+                {/* BOOK APPOINTMENT */}
                 <button
+                  type="button"
                   onClick={() => setSelectedDoctor(doctor)}
                   className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-pink-500 to-rose-400 hover:from-pink-600 hover:to-rose-500 text-white font-semibold text-sm py-3 rounded-xl transition-all"
                 >
@@ -482,162 +704,11 @@ const FindDoctors = () => {
 
       )}
 
-
-{/* MY APPOINTMENTS SECTION */}
-
-<div className="mt-12 px-1">
-
-  <div className="flex justify-between items-center mb-6">
-
-    <div>
-      <h2 className="text-2xl font-bold text-[#253247]">
-        My Appointments
-      </h2>
-
-      <p className="text-sm text-gray-500 mt-1">
-        Manage your upcoming doctor consultations.
-      </p>
-    </div>
-
-    <span className="text-sm text-pink-600 font-semibold">
-      {appointments.length} Appointments
-    </span>
-
-  </div>
-
-  {appointmentsLoading ? (
-
-    <div className="text-center py-10 text-gray-400">
-      Loading your appointments...
-    </div>
-
-  ) : appointments.length === 0 ? (
-
-    <div className="bg-white border border-pink-100 rounded-2xl
-                    text-center py-12">
-
-      <CalendarDays
-        size={40}
-        className="mx-auto text-pink-400 mb-3"
-      />
-
-      <h3 className="font-bold text-lg">
-        No Appointments Yet
-      </h3>
-
-      <p className="text-sm text-gray-500 mt-2">
-        Book an appointment with a doctor to see it here.
-      </p>
-
-    </div>
-
-  ) : (
-
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-
-      {appointments.map((appointment) => {
-
-        const doctor = appointment.doctorId;
-
-        return (
-
-          <div
-            key={appointment._id}
-            className="bg-white border border-pink-100
-                       rounded-2xl p-5 shadow-sm"
-          >
-
-            <div className="flex justify-between items-start">
-
-              <div>
-                <h3 className="font-bold text-lg">
-                  {doctor?.name || "Doctor"}
-                </h3>
-
-                <p className="text-pink-600 text-sm mt-1">
-                  {doctor?.specialization || "Specialist"}
-                </p>
-              </div>
-
-              <span className={`text-xs font-semibold px-3 py-2
-                rounded-full ${
-                  appointment.status === "confirmed"
-                    ? "bg-green-100 text-green-700"
-                    : appointment.status === "cancelled"
-                    ? "bg-red-100 text-red-600"
-                    : "bg-yellow-100 text-yellow-700"
-                }`}>
-                {appointment.status}
-              </span>
-
-            </div>
-
-            <div className="space-y-3 mt-5 text-sm text-gray-500">
-
-              <p className="flex items-center gap-2">
-                <CalendarDays size={17} className="text-pink-500" />
-
-                {new Date(
-                  appointment.appointmentDate
-                ).toLocaleDateString("en-IN", {
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric"
-                })}
-              </p>
-
-              <p className="flex items-center gap-2">
-                <Clock size={17} className="text-pink-500" />
-
-                {appointment.timeSlot}
-              </p>
-
-              <p className="flex items-center gap-2">
-                <Video size={17} className="text-pink-500" />
-
-                {appointment.consultationType === "VIDEO"
-                  ? "Video Consultation"
-                  : "In-person Consultation"}
-              </p>
-
-            </div>
-
-            {appointment.status === "confirmed" &&
-             appointment.consultationType === "VIDEO" && (
-
-              <button
-                onClick={() => {
-                  navigate(`/video-call/${appointment._id}`);
-                }}
-                className="w-full mt-5 flex items-center
-                           justify-center gap-2 bg-gradient-to-r
-                           from-pink-500 to-rose-400 text-white
-                           font-semibold py-3 rounded-xl
-                           hover:opacity-90"
-              >
-                <Video size={18} />
-                Join Consultation
-              </button>
-
-            )}
-
-          </div>
-
-        );
-
-      })}
-
-    </div>
-
-  )}
-
-</div>
-
       {/* APPOINTMENT BOOKING MODAL */}
       {selectedDoctor && (
 
         <div
-          onClick={() => setSelectedDoctor(null)}
+          onClick={() => !booking && setSelectedDoctor(null)}
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
         >
 
@@ -660,14 +731,15 @@ const FindDoctors = () => {
               </div>
 
               <button
+                type="button"
+                disabled={booking}
                 onClick={() => setSelectedDoctor(null)}
-                className="bg-pink-50 text-pink-600 p-2 rounded-full"
+                className="bg-pink-50 text-pink-600 p-2 rounded-full disabled:opacity-50"
               >
                 <X size={20} />
               </button>
 
             </div>
-
 
             {/* SELECTED DOCTOR */}
             <div className="flex items-center gap-3 bg-pink-50 p-4 rounded-xl mb-6">
@@ -690,7 +762,6 @@ const FindDoctors = () => {
 
             </div>
 
-
             {/* BOOKING FORM */}
             <form onSubmit={handleBooking} className="space-y-4">
 
@@ -710,7 +781,6 @@ const FindDoctors = () => {
                 />
               </div>
 
-
               {/* TIME */}
               <div>
                 <label className="block text-sm font-semibold mb-2">
@@ -725,7 +795,6 @@ const FindDoctors = () => {
                   className="w-full border border-gray-200 rounded-xl p-3 outline-none focus:border-pink-400"
                 />
               </div>
-
 
               {/* CONSULTATION TYPE */}
               <div>
@@ -764,7 +833,6 @@ const FindDoctors = () => {
                 </div>
               </div>
 
-
               {/* CONSULTATION FEE */}
               <div className="flex justify-between items-center border-t pt-4">
 
@@ -773,11 +841,10 @@ const FindDoctors = () => {
                 </span>
 
                 <strong className="text-xl text-pink-600">
-                  ₹{selectedDoctor.consultationFee ?? "N/A"}
+                  ₹{selectedDoctor.consultationFee ?? selectedDoctor.fee ?? "N/A"}
                 </strong>
 
               </div>
-
 
               {/* CONFIRM BUTTON */}
               <button

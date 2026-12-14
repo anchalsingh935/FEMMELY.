@@ -1,10 +1,22 @@
 
 import { useState, useEffect } from "react";
 import axios from "axios";
+import { useMatch } from "react-router-dom";
 import Dashboard from "./components/Dashboard";
+import DoctorDashboard from "./components/DoctorDashboard";
+import VideoCall from "./components/VideoCall";
 const API_URL = "http://localhost:5000/api/auth";
 
+const specializations = [
+  "Gynecologist",
+  "Dermatologist",
+  "Psychologist",
+  "Nutritionist",
+  "General Physician",
+];
+
 function App() {
+  const videoMatch = useMatch("/video-call/:appointmentId");
   const [isLogin, setIsLogin] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [user, setUser] = useState(null);
@@ -15,6 +27,13 @@ function App() {
     email: "",
     password: "",
     language: "en",
+    // doctor only
+    specialization: "",
+    gender: "female",
+    fee: "",
+    city: "",
+    qualification: "",
+    nmcRegNo: "",
   });
 
   const [message, setMessage] = useState("");
@@ -88,11 +107,17 @@ function App() {
       );
 
       setFormData({
-        role:"",
+        role:"patient",
         name: "",
         email: "",
         password: "",
         language: "en",
+        specialization: "",
+        gender: "female",
+        fee: "",
+        city: "",
+        qualification: "",
+        nmcRegNo: "",
       });
 
     } catch (err) {
@@ -113,6 +138,32 @@ function App() {
       </p>
     </div>
   );
+}
+
+const handleDoctorLogout = () => {
+  localStorage.removeItem("femmelyToken");
+  setUser(null);
+  setIsAuthenticated(false);
+  setIsLogin(true);
+  setMessage("");
+  setError("");
+};
+
+// Video call page (opened for both the patient and the doctor)
+// if (isAuthenticated && videoMatch) {
+//   return <VideoCall />;
+// }
+if (isAuthenticated && videoMatch) {
+  return (
+    <VideoCall
+      appointmentId={videoMatch.params.appointmentId}
+    />
+  );
+}
+
+// Doctors see the doctor dashboard
+if (isAuthenticated && user?.role === "doctor") {
+  return <DoctorDashboard onLogout={handleDoctorLogout} />;
 }
 
 if (isAuthenticated) {
@@ -276,6 +327,110 @@ if (isAuthenticated) {
                 <option value="en">English</option>
                 <option value="hi">Hindi</option>
               </select>
+            </div>
+          )}
+
+          {!isLogin && formData.role === "doctor" && (
+            <div className="space-y-4 border border-pink-100 bg-pink-50/40 rounded-2xl p-4">
+              <p className="text-sm font-semibold text-pink-600">
+                Doctor details
+              </p>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Specialization
+                </label>
+                <select
+                  name="specialization"
+                  value={formData.specialization}
+                  onChange={handleChange}
+                  required
+                  className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-pink-500 bg-white"
+                >
+                  <option value="">Select specialization</option>
+                  {specializations.map((item) => (
+                    <option key={item} value={item}>{item}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Gender
+                </label>
+                <select
+                  name="gender"
+                  value={formData.gender}
+                  onChange={handleChange}
+                  className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-pink-500 bg-white"
+                >
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Consultation Fee (₹)
+                </label>
+                <input
+                  type="number"
+                  name="fee"
+                  min="0"
+                  value={formData.fee}
+                  onChange={handleChange}
+                  placeholder="e.g. 500"
+                  required
+                  className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-pink-500 bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  City
+                </label>
+                <input
+                  type="text"
+                  name="city"
+                  value={formData.city}
+                  onChange={handleChange}
+                  placeholder="e.g. Bareilly"
+                  className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-pink-500 bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Qualification
+                </label>
+                <input
+                  type="text"
+                  name="qualification"
+                  value={formData.qualification}
+                  onChange={handleChange}
+                  placeholder="e.g. MBBS, MD (OBG)"
+                  className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-pink-500 bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Registration Number (optional)
+                </label>
+                <input
+                  type="text"
+                  name="nmcRegNo"
+                  value={formData.nmcRegNo}
+                  onChange={handleChange}
+                  placeholder="e.g. DUMMY-001"
+                  className="w-full border border-gray-200 rounded-xl px-4 py-3 outline-none focus:border-pink-500 bg-white"
+                />
+                <p className="text-xs text-gray-400 mt-1">
+                  If a doctor with this number is already in our records, your
+                  account is linked to it and you will see its appointments.
+                </p>
+              </div>
             </div>
           )}
 

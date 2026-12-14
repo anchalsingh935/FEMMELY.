@@ -26,6 +26,12 @@ app.use("/api/doctors", doctorRoutes);
 const conversationRoutes = require("./routes/conversations");
 app.use("/api/conversations", conversationRoutes);
 
+const appointmentRoutes = require("./routes/appointmentRoute");
+app.use("/api/appointments", appointmentRoutes);
+
+const videoRoutes = require("./routes/video");
+app.use("/api/video", videoRoutes);
+
 app.get("/api/health", (req, res) => res.json({ status: "ok", app: "Femmely" }));
 
 mongoose

@@ -2,6 +2,8 @@ const mongoose = require("mongoose");
 
 const doctorSchema = new mongoose.Schema(
   {
+    // Login account of this doctor (set when a doctor registers)
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", unique: true, sparse: true },
     name: { type: String, required: true, trim: true },
     gender: { type: String, enum: ["female", "male", "other"], required: true },
     specialization: {

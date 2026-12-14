@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.4",
+    "@zegocloud/zego-uikit-prebuilt": "^2.18.5",
     "axios": "^1.21.0",
     "lucide-react": "^1.67.0",
     "react": "^19.3.1",

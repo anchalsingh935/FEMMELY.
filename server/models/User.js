@@ -30,6 +30,11 @@ const userSchema = new mongoose.Schema(
       enum: ["hi", "en"],
       default: "hi",
     },
+    role: {
+      type: String,
+      enum: ["patient", "doctor"],
+      default: "patient",
+    },
   },
   { timestamps: true }
 );
