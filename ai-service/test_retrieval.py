@@ -19,8 +19,7 @@ vectorstore = Chroma(
 )
 
 # Ask a sample health question
-query = "What is menstruation and why does it happen?"
-
+query =  "Why do menstrual periods become irregular?"
 # Retrieve the 3 most relevant chunks
 results = vectorstore.similarity_search(query, k=3)
 

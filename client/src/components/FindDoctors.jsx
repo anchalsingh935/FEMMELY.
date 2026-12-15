@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 
 import {
+  ArrowLeft,
   Search,
   Stethoscope,
   Star,
@@ -19,6 +20,27 @@ import {
 
 const API_URL = "http://localhost:5000/api";
 
+const normalizeMode = (value) => {
+  if (Array.isArray(value)) {
+    return value.flatMap(normalizeMode);
+  }
+
+  if (value && typeof value === "object") {
+    const enabledKeys = Object.entries(value)
+      .filter(([, val]) => val === true)
+      .map(([key]) => key);
+
+    const stringValues = Object.values(value)
+      .filter(val => typeof val === "string")
+      .map(val => val.trim())
+      .filter(Boolean);
+
+    return [...new Set([...enabledKeys, ...stringValues])];
+  }
+
+  return value == null ? [] : [String(value).trim()].filter(Boolean);
+};
+
 const initialFilters = {
   city: "All",
   specialization: "All",
@@ -28,7 +50,8 @@ const initialFilters = {
   maxFee: ""
 };
 
-const FindDoctors = () => {
+const FindDoctors = ({ onBack }) => {
+  
   const [doctors, setDoctors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -120,10 +143,12 @@ const FindDoctors = () => {
       ),
 
       modes: getUniqueValues(
-        doctors.map(doctor =>
-          doctor.consultationMode ||
-          doctor.mode ||
-          doctor.consultationType
+        doctors.flatMap(doctor =>
+          normalizeMode(
+            doctor.consultationMode ||
+            doctor.mode ||
+            doctor.consultationType
+          )
         )
       ),
 
@@ -148,11 +173,11 @@ const FindDoctors = () => {
       const gender =
         doctor.gender || "";
 
-      const mode =
+      const modes = normalizeMode(
         doctor.consultationMode ||
         doctor.mode ||
-        doctor.consultationType ||
-        "";
+        doctor.consultationType
+      );
 
       const languages = Array.isArray(doctor.languages)
         ? doctor.languages
@@ -189,7 +214,9 @@ const FindDoctors = () => {
       // Consultation mode filter
       const matchesMode =
         filters.mode === "All" ||
-        mode.toLowerCase() === filters.mode.toLowerCase();
+        modes.some(
+          mode => mode.toLowerCase() === filters.mode.toLowerCase()
+        );
 
       // Language filter
       const matchesLanguage =
@@ -278,6 +305,18 @@ const FindDoctors = () => {
   return (
     <div className="min-h-screen w-[calc(100%_-_20px)] mx-[10px] box-border bg-[#fffafa] text-[#253247] pb-8">
 
+      {/* BACK TO DASHBOARD */}
+      <div className="flex justify-end mb-5">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white border border-pink-200 text-pink-600 font-semibold text-sm hover:bg-pink-50 cursor-pointer transition"
+        >
+          <ArrowLeft size={18} />
+          Back to Dashboard
+        </button>
+      </div>
+
       {/* PAGE HEADING */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-5 mb-8 px-1">
 
@@ -296,7 +335,7 @@ const FindDoctors = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3 bg-white p-4 rounded-xl shadow-sm border border-pink-50 w-full md:w-auto">
+        <div className="flex items-center gap-3 bg-white p-4 rounded-xl shadow-sm border border-pink-50">
 
           <div className="bg-pink-100 text-pink-600 p-3 rounded-xl">
             <UserRound size={23} />
@@ -306,7 +345,6 @@ const FindDoctors = () => {
             <h3 className="text-xl font-bold">
               {doctors.length}
             </h3>
-
             <p className="text-xs text-gray-500">
               Available Doctors
             </p>
@@ -807,11 +845,10 @@ const FindDoctors = () => {
                   <button
                     type="button"
                     onClick={() => setConsultationType("VIDEO")}
-                    className={`flex items-center justify-center gap-2 p-3 rounded-xl border text-sm ${
-                      consultationType === "VIDEO"
-                        ? "border-pink-500 bg-pink-50 text-pink-600"
-                        : "border-gray-200 text-gray-500"
-                    }`}
+                    className={`flex items-center justify-center gap-2 p-3 rounded-xl border text-sm ${consultationType === "VIDEO"
+                      ? "border-pink-500 bg-pink-50 text-pink-600"
+                      : "border-gray-200 text-gray-500"
+                      }`}
                   >
                     <Video size={18} />
                     Video Call
@@ -820,11 +857,10 @@ const FindDoctors = () => {
                   <button
                     type="button"
                     onClick={() => setConsultationType("IN_PERSON")}
-                    className={`flex items-center justify-center gap-2 p-3 rounded-xl border text-sm ${
-                      consultationType === "IN_PERSON"
-                        ? "border-pink-500 bg-pink-50 text-pink-600"
-                        : "border-gray-200 text-gray-500"
-                    }`}
+                    className={`flex items-center justify-center gap-2 p-3 rounded-xl border text-sm ${consultationType === "IN_PERSON"
+                      ? "border-pink-500 bg-pink-50 text-pink-600"
+                      : "border-gray-200 text-gray-500"
+                      }`}
                   >
                     <UserRound size={18} />
                     In Person

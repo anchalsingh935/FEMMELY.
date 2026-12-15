@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { BookOpen, FileText } from "lucide-react";
 
 const CONVERSATION_API = "http://localhost:5000/api/conversations";
 const AI_API = "http://127.0.0.1:8000/api/chat";
@@ -279,7 +278,7 @@ function ChatAssistant({ onBack, conversationId: initialConversationId = null })
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          message: userMessage,
+          message: userMessage,   
           history: messages
             .filter((msg) => msg.role === "user" || msg.role === "assistant")
             .slice(-10)
@@ -539,30 +538,6 @@ function ChatAssistant({ onBack, conversationId: initialConversationId = null })
                         >
                           {msg.text}
                         </ReactMarkdown>
-                        {msg.role === "assistant" && msg.sources?.length > 0 && (
-                        <div className="mt-4 pt-3 border-t border-pink-100">
-                          <div className="flex items-center gap-2 mb-2">
-                            <BookOpen size={16} className="text-pink-500" />
-                            <span className="text-sm font-semibold text-gray-700">
-                              Sources
-                            </span>
-                          </div>
-
-                          <div className="space-y-2">
-                            {msg.sources.map((source, sourceIndex) => (
-                              <div
-                                key={`${source.source}-${source.page}-${sourceIndex}`}
-                                className="text-xs text-gray-500 flex items-center gap-2"
-                              >
-                                <FileText size={14} className="text-pink-400" />
-                                <span>
-                                  {source.source} · Page {source.page}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
                       </>
                       )}
                     </div>

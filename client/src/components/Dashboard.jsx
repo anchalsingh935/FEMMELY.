@@ -44,15 +44,17 @@ function Dashboard({ onLogout, user }) {
             />
         );
     }
-    
+
     if (showAppointments) {
         return <MyAppointments onBack={() => setShowAppointments(false)} />;
     }
 
-    if(showDoctors){
+    if (showDoctors) {
         return (
-            <FindDoctors/>
-        )
+            <FindDoctors
+                onBack={() => setShowDoctors(false)}
+            />
+        );
     }
 
     return (
@@ -88,8 +90,8 @@ function Dashboard({ onLogout, user }) {
                         Chat History
                     </button>
 
-                    <button 
-                        onClick={()=>setShowDoctors(true)}
+                    <button
+                        onClick={() => setShowDoctors(true)}
                         className="flex items-center gap-3 text-gray-600 p-3 rounded-xl hover:bg-pink-50">
                         <Stethoscope size={20} />
                         Find Doctors
