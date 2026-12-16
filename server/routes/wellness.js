@@ -204,6 +204,10 @@ router.post("/:date/coach", protect, async (req, res) => {
 
     const cleanMessage = (message || "").trim();
 
+// Text must never be empty because MongoDB requires it
+const userDisplayText =
+  cleanMessage || selectedOptions.join(", ");
+
     if (!cleanMessage && selectedOptions.length === 0) {
       return res.status(400).json({
         success: false,
@@ -256,9 +260,7 @@ router.post("/:date/coach", protect, async (req, res) => {
       .find((item) => item.role === "assistant");
 
     const previousQuestion =
-      lastAssistantMessage?.interaction?.question ||
-      lastAssistantMessage?.text ||
-      "";
+  lastAssistantMessage?.interaction?.question || "";
 
     // Prepare user's answer
     const selectedAnswer = selectedOptions.length
@@ -270,11 +272,62 @@ router.post("/:date/coach", protect, async (req, res) => {
       selectedAnswer
     ].filter(Boolean).join("\n");
 
-    // Prepare previous conversation
-    const history = entry.conversation.map((item) => ({
-      role: item.role,
-      text: item.text
-    }));
+    
+
+// Prepare previous conversation as historical context
+const history = entry.conversation
+  .filter((item) => {
+    if (item.role !== "user") return true;
+
+    const text = (item.text || "").trim().toLowerCase();
+
+    return (
+      !text.startsWith(
+        "i have just saved or updated my daily wellness check-in"
+      ) &&
+      !text.startsWith(
+        "please review my daily wellness check-in and start a conversation"
+      )
+    );
+  })
+  .map((item) => {
+  if (item.role === "assistant") {
+    const interaction = item.interaction || {};
+
+    const historyParts = [
+      item.text || interaction.message || ""
+    ];
+
+    if (interaction.question) {
+      historyParts.push(
+        `Follow-up question asked: ${interaction.question}`
+      );
+    }
+
+    if (
+      Array.isArray(interaction.options) &&
+      interaction.options.length > 0
+    ) {
+      historyParts.push(
+        `Available options: ${interaction.options.join(", ")}`
+      );
+    }
+
+    return {
+      role: "assistant",
+      text:
+        "[HISTORICAL CONTEXT - NOT CURRENT HEALTH STATUS]\n" +
+        historyParts.join("\n")
+    };
+  }
+
+  return {
+    role: "user",
+    text:
+      "[PREVIOUS USER MESSAGE - CURRENT STATUS UNKNOWN]\n" +
+      (item.text || "")
+  };
+});
 
     // Call AI service
     const aiResponse = await fetch(
@@ -285,15 +338,16 @@ router.post("/:date/coach", protect, async (req, res) => {
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          message: aiMessage,
-          waterMl: entry.waterMl,
-          sleepHours: entry.sleepHours,
-          activityMinutes: entry.activityMinutes,
-          mood: entry.mood,
-          notes: entry.notes,
-          history,
-          wellnessHistory
-        })
+  message: aiMessage,
+  previousQuestion,
+  waterMl: entry.waterMl,
+  sleepHours: entry.sleepHours,
+  activityMinutes: entry.activityMinutes,
+  mood: entry.mood,
+  notes: entry.notes,
+  history,
+  wellnessHistory
+})
       }
     );
 
@@ -307,20 +361,30 @@ router.post("/:date/coach", protect, async (req, res) => {
       );
     }
 
-    // User's displayed answer
-    const userDisplayText = [
-      cleanMessage,
-      ...selectedOptions
-    ].filter(Boolean).join("\n");
+    // Complete answer for follow-up history
+const userAnswerForHistory = [
+  cleanMessage,
+  ...selectedOptions
+].filter(Boolean).join("\n");
 
-    // Save user response
-    entry.conversation.push({
-      role: "user",
-      text: userDisplayText,
-      ...(selectedOptions.length
-        ? { selectedOptions }
-        : {})
-    });
+   // Save user response only if it is a genuine user message
+const isAutoCheckInMessage =
+  cleanMessage.trim().toLowerCase().startsWith(
+    "i have just saved or updated my daily wellness check-in"
+  ) ||
+  cleanMessage.trim().toLowerCase().startsWith(
+    "please review my daily wellness check-in and start a conversation"
+  );
+
+if (!isAutoCheckInMessage) {
+  entry.conversation.push({
+    role: "user",
+    text: userDisplayText,
+    ...(selectedOptions.length
+      ? { selectedOptions }
+      : {})
+  });
+}
 
     // Save AI response
     entry.conversation.push({
@@ -335,7 +399,7 @@ router.post("/:date/coach", protect, async (req, res) => {
     if (previousQuestion) {
       entry.followUpAnswers.push({
         question: previousQuestion,
-        answer: userDisplayText,
+        answer: userAnswerForHistory,
         category: "wellness"
       });
     }

@@ -1,5 +1,4 @@
-
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import {
     ArrowLeft,
     Droplets,
@@ -9,7 +8,10 @@ import {
     Sparkles,
     Send,
     Bot,
-    User
+    User,
+    Activity,
+    CalendarDays,
+    TrendingUp
 } from "lucide-react";
 
 const WELLNESS_API = "http://localhost:5000/api/wellness";
@@ -38,6 +40,12 @@ function WellnessTracker({ onBack }) {
     const [saving, setSaving] = useState(false);
     const [chatLoading, setChatLoading] = useState(false);
     const [loadingEntry, setLoadingEntry] = useState(true);
+    const [wellnessHistory, setWellnessHistory] = useState([]);
+    const [loadingHistory, setLoadingHistory] = useState(true);
+    const [dateFilter, setDateFilter] = useState("7");
+    const aiConversationRef = useRef(null);
+    const latestMessageRef = useRef(null);
+    const [shouldScrollToAI, setShouldScrollToAI] = useState(false);
 
     // Restore today's saved data and conversation
     useEffect(() => {
@@ -62,6 +70,7 @@ function WellnessTracker({ onBack }) {
                 );
 
                 const data = await response.json();
+                
 
                 if (response.ok && data.success && data.entry) {
                     const entry = data.entry;
@@ -75,6 +84,19 @@ function WellnessTracker({ onBack }) {
                     });
 
                     setSavedDate(date);
+                    // Update dashboard history immediately after saving
+if (data.entry) {
+    setWellnessHistory((prev) => {
+        const updatedHistory = [
+            ...prev.filter((entry) => entry.date !== date),
+            data.entry
+        ];
+
+        return updatedHistory.sort((a, b) =>
+            a.date.localeCompare(b.date)
+        );
+    });
+}
                     setMessages(entry.conversation || []);
                 }
             } catch (error) {
@@ -86,6 +108,125 @@ function WellnessTracker({ onBack }) {
 
         loadTodayEntry();
     }, []);
+
+    // Load previous wellness records
+useEffect(() => {
+    const loadWellnessHistory = async () => {
+        const token = getToken();
+
+        if (!token) {
+            setLoadingHistory(false);
+            return;
+        }
+
+        try {
+            const response = await fetch(WELLNESS_API, {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+                throw new Error(
+                    data.message || "Unable to load wellness history."
+                );
+            }
+
+            setWellnessHistory(
+                Array.isArray(data.entries) ? data.entries : []
+            );
+
+        } catch (error) {
+            console.error("Wellness history error:", error);
+        } finally {
+            setLoadingHistory(false);
+        }
+    };
+
+    loadWellnessHistory();
+}, []);
+
+// Dashboard calculations
+const today = new Date();
+today.setHours(0, 0, 0, 0);
+
+const filteredHistory = wellnessHistory
+    .filter((entry) => {
+        if (!entry.date) return false;
+
+        const [year, month, day] = entry.date.split("-").map(Number);
+        const entryDate = new Date(year, month - 1, day);
+
+        const days = Number(dateFilter);
+        const startDate = new Date(today);
+        startDate.setDate(today.getDate() - (days - 1));
+
+        return entryDate >= startDate && entryDate <= today;
+    })
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+const getAverage = (field) => {
+    const values = filteredHistory
+        .map((entry) => Number(entry[field]))
+        .filter((value) => Number.isFinite(value));
+
+    if (values.length === 0) return null;
+
+    return (
+        values.reduce((total, value) => total + value, 0) /
+        values.length
+    ).toFixed(1);
+};
+
+const averageWater = getAverage("waterMl");
+const averageSleep = getAverage("sleepHours");
+const averageActivity = getAverage("activityMinutes");
+
+const latestMood = [...filteredHistory]
+    .reverse()
+    .find((entry) => entry.mood)?.mood || "No data";
+
+const moodCounts = filteredHistory.reduce((counts, entry) => {
+    if (entry.mood) {
+        counts[entry.mood] = (counts[entry.mood] || 0) + 1;
+    }
+
+    return counts;
+}, {});
+
+const maxWater = Math.max(
+    ...filteredHistory.map((entry) => Number(entry.waterMl) || 0),
+    1
+);
+
+const maxSleep = Math.max(
+    ...filteredHistory.map((entry) => Number(entry.sleepHours) || 0),
+    1
+);
+
+const maxActivity = Math.max(
+    ...filteredHistory.map((entry) => Number(entry.activityMinutes) || 0),
+    1
+);
+
+// Automatically scroll to AI response
+useEffect(() => {
+    if (shouldScrollToAI && !chatLoading) {
+        aiConversationRef.current?.scrollIntoView({
+            behavior: "smooth",
+            block: "start"
+        });
+
+        latestMessageRef.current?.scrollIntoView({
+            behavior: "smooth",
+            block: "nearest"
+        });
+
+        setShouldScrollToAI(false);
+    }
+}, [messages, chatLoading, shouldScrollToAI]);
 
     const handleChange = (e) => {
         const { name, value } = e.target;
@@ -132,6 +273,7 @@ function WellnessTracker({ onBack }) {
         }
 
         setChatLoading(true);
+        setShouldScrollToAI(true);
 
         try {
             const response = await fetch(
@@ -150,6 +292,7 @@ function WellnessTracker({ onBack }) {
             );
 
             const data = await response.json();
+            
 
             if (!response.ok || !data.success) {
                 throw new Error(
@@ -301,6 +444,303 @@ function WellnessTracker({ onBack }) {
                     </p>
                 </div>
 
+
+{/* SMART WELLNESS DASHBOARD */}
+<div className="mb-10 space-y-6">
+
+    {/* Dashboard Heading and Filter */}
+    <div className="bg-white rounded-3xl border border-pink-100 shadow-sm p-6">
+
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+
+            <div>
+                <div className="flex items-center gap-2 text-pink-600 mb-2">
+                    <Activity size={22} />
+                    <span className="font-semibold">Your Health Overview</span>
+                </div>
+
+                <h2 className="text-2xl font-bold text-gray-800">
+                    Smart Wellness Dashboard
+                </h2>
+
+                <p className="text-sm text-gray-500 mt-1">
+                    Track your daily habits and wellness patterns.
+                </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+                <CalendarDays size={19} className="text-pink-600" />
+
+                <select
+                    value={dateFilter}
+                    onChange={(e) => setDateFilter(e.target.value)}
+                    className="border border-pink-200 rounded-xl p-3 text-sm outline-none focus:border-pink-500 bg-white"
+                >
+                    <option value="1">Today</option>
+                    <option value="7">Last 7 Days</option>
+                    <option value="30">Last 30 Days</option>
+                </select>
+            </div>
+
+        </div>
+
+        <div className="mt-5 text-sm text-gray-500">
+            {loadingHistory
+                ? "Loading your wellness records..."
+                : `${filteredHistory.length} wellness record(s) available in this period`}
+        </div>
+    </div>
+
+    {/* Summary Cards */}
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+
+        <div className="bg-white rounded-2xl border border-blue-100 p-5 shadow-sm">
+            <div className="flex justify-between items-center">
+                <div className="bg-blue-50 p-3 rounded-xl">
+                    <Droplets className="text-blue-500" />
+                </div>
+                <TrendingUp className="text-blue-400" size={19} />
+            </div>
+
+            <p className="text-sm text-gray-500 mt-4">Average Water</p>
+
+            <h3 className="text-2xl font-bold text-gray-800 mt-1">
+                {averageWater === null ? "--" : `${averageWater} ml`}
+            </h3>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-purple-100 p-5 shadow-sm">
+            <div className="bg-purple-50 p-3 rounded-xl w-fit">
+                <Moon className="text-purple-500" />
+            </div>
+
+            <p className="text-sm text-gray-500 mt-4">Average Sleep</p>
+
+            <h3 className="text-2xl font-bold text-gray-800 mt-1">
+                {averageSleep === null ? "--" : `${averageSleep} hrs`}
+            </h3>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-green-100 p-5 shadow-sm">
+            <div className="bg-green-50 p-3 rounded-xl w-fit">
+                <Footprints className="text-green-500" />
+            </div>
+
+            <p className="text-sm text-gray-500 mt-4">Average Activity</p>
+
+            <h3 className="text-2xl font-bold text-gray-800 mt-1">
+                {averageActivity === null ? "--" : `${averageActivity} min`}
+            </h3>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-rose-100 p-5 shadow-sm">
+            <div className="bg-rose-50 p-3 rounded-xl w-fit">
+                <Heart className="text-rose-500" />
+            </div>
+
+            <p className="text-sm text-gray-500 mt-4">Latest Mood</p>
+
+            <h3 className="text-2xl font-bold text-gray-800 mt-1">
+                {latestMood}
+            </h3>
+        </div>
+
+    </div>
+
+    {/* Wellness Charts */}
+    {loadingHistory ? (
+        <div className="bg-white rounded-2xl p-8 text-center text-gray-500">
+            Loading wellness charts...
+        </div>
+    ) : filteredHistory.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-pink-100 p-8 text-center">
+            <Activity size={35} className="mx-auto text-pink-400 mb-3" />
+            <h3 className="font-bold text-gray-800">
+                No wellness records found
+            </h3>
+            <p className="text-sm text-gray-500 mt-2">
+                Save a daily check-in to start tracking your wellness patterns.
+            </p>
+        </div>
+    ) : (
+        <>
+            {/* Water Chart */}
+            <div className="bg-white rounded-2xl border border-pink-100 p-6 shadow-sm">
+                <div className="flex items-center gap-2 mb-5">
+                    <Droplets className="text-blue-500" />
+                    <h3 className="font-bold text-gray-800">Water Intake Trend</h3>
+                </div>
+
+                <div className="space-y-4">
+                    {filteredHistory.map((entry) => (
+                        <div key={entry._id || entry.date}>
+                            <div className="flex justify-between text-sm mb-1">
+                                <span className="text-gray-500">
+                                    {new Date(`${entry.date}T00:00:00`).toLocaleDateString("en-IN", {
+                                        day: "numeric",
+                                        month: "short"
+                                    })}
+                                </span>
+                                <span className="font-semibold text-gray-700">
+                                    {entry.waterMl ?? "--"} ml
+                                </span>
+                            </div>
+
+                            <div className="h-3 bg-blue-50 rounded-full overflow-hidden">
+                                <div
+                                    className="h-full bg-blue-400 rounded-full"
+                                    style={{
+                                        width: `${Math.min((Number(entry.waterMl || 0) / maxWater) * 100, 100)}%`
+                                    }}
+                                />
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+
+            {/* Sleep and Activity Charts */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+
+                <div className="bg-white rounded-2xl border border-purple-100 p-6 shadow-sm">
+                    <div className="flex items-center gap-2 mb-5">
+                        <Moon className="text-purple-500" />
+                        <h3 className="font-bold text-gray-800">Sleep Trend</h3>
+                    </div>
+
+                    <div className="space-y-4">
+                        {filteredHistory.map((entry) => (
+                            <div key={entry._id || entry.date}>
+                                <div className="flex justify-between text-sm mb-1">
+                                    <span className="text-gray-500">
+                                        {new Date(`${entry.date}T00:00:00`).toLocaleDateString("en-IN", {
+                                            day: "numeric",
+                                            month: "short"
+                                        })}
+                                    </span>
+                                    <span className="font-semibold text-gray-700">
+                                        {entry.sleepHours ?? "--"} hrs
+                                    </span>
+                                </div>
+
+                                <div className="h-3 bg-purple-50 rounded-full overflow-hidden">
+                                    <div
+                                        className="h-full bg-purple-400 rounded-full"
+                                        style={{
+                                            width: `${Math.min((Number(entry.sleepHours || 0) / maxSleep) * 100, 100)}%`
+                                        }}
+                                    />
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-green-100 p-6 shadow-sm">
+                    <div className="flex items-center gap-2 mb-5">
+                        <Footprints className="text-green-500" />
+                        <h3 className="font-bold text-gray-800">Activity Trend</h3>
+                    </div>
+
+                    <div className="space-y-4">
+                        {filteredHistory.map((entry) => (
+                            <div key={entry._id || entry.date}>
+                                <div className="flex justify-between text-sm mb-1">
+                                    <span className="text-gray-500">
+                                        {new Date(`${entry.date}T00:00:00`).toLocaleDateString("en-IN", {
+                                            day: "numeric",
+                                            month: "short"
+                                        })}
+                                    </span>
+                                    <span className="font-semibold text-gray-700">
+                                        {entry.activityMinutes ?? "--"} min
+                                    </span>
+                                </div>
+
+                                <div className="h-3 bg-green-50 rounded-full overflow-hidden">
+                                    <div
+                                        className="h-full bg-green-400 rounded-full"
+                                        style={{
+                                            width: `${Math.min((Number(entry.activityMinutes || 0) / maxActivity) * 100, 100)}%`
+                                        }}
+                                    />
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+
+            </div>
+
+            {/* Mood Tracker */}
+            <div className="bg-white rounded-2xl border border-rose-100 p-6 shadow-sm">
+                <div className="flex items-center gap-2 mb-5">
+                    <Heart className="text-rose-500" />
+                    <h3 className="font-bold text-gray-800">Mood Overview</h3>
+                </div>
+
+                <div className="flex flex-wrap gap-3">
+                    {Object.entries(moodCounts).map(([mood, count]) => (
+                        <div
+                            key={mood}
+                            className="bg-rose-50 border border-rose-100 rounded-xl px-5 py-3"
+                        >
+                            <p className="font-semibold text-gray-800">{mood}</p>
+                            <p className="text-sm text-gray-500">
+                                Recorded {count} time(s)
+                            </p>
+                        </div>
+                    ))}
+                </div>
+            </div>
+
+            {/* Wellness Insights */}
+            <div className="bg-gradient-to-r from-pink-50 to-purple-50 rounded-2xl border border-pink-100 p-6">
+                <div className="flex items-center gap-2 mb-4">
+                    <Sparkles className="text-pink-600" />
+                    <h3 className="font-bold text-gray-800">Wellness Insights</h3>
+                </div>
+
+                <div className="space-y-3 text-sm text-gray-700">
+
+                    <p>
+                        <strong>Tracking:</strong> You have recorded {filteredHistory.length} day(s) of wellness data in this period.
+                    </p>
+
+                    {averageSleep !== null && (
+                        <p>
+                            <strong>Sleep:</strong> Your average recorded sleep is {averageSleep} hours.
+                        </p>
+                    )}
+
+                    {averageWater !== null && (
+                        <p>
+                            <strong>Hydration:</strong> Your average recorded water intake is {averageWater} ml.
+                        </p>
+                    )}
+
+                    {averageActivity !== null && (
+                        <p>
+                            <strong>Activity:</strong> Your average recorded physical activity is {averageActivity} minutes.
+                        </p>
+                    )}
+
+                    <p>
+                        <strong>Mood:</strong> Your most recently recorded mood is {latestMood}.
+                    </p>
+
+                    <p className="text-xs text-gray-500">
+                        These observations are based on your saved entries and are not a medical assessment.
+                    </p>
+
+                </div>
+            </div>
+        </>
+    )}
+
+</div>
+
+
                 {/* Daily Wellness Form */}
                 <form
                     onSubmit={handleSubmit}
@@ -416,7 +856,10 @@ function WellnessTracker({ onBack }) {
 
                 {/* AI Wellness Conversation */}
                 {savedDate && (
-                    <div className="mt-8 bg-white rounded-3xl shadow-sm border border-pink-100 p-6 md:p-8">
+                    <div
+    ref={aiConversationRef}
+    className="mt-8 scroll-mt-6 bg-white rounded-3xl shadow-sm border border-pink-100 p-6 md:p-8"
+>
 
                         <div className="flex items-center gap-3 mb-5">
                             <div className="bg-pink-100 p-3 rounded-full">
@@ -471,13 +914,18 @@ function WellnessTracker({ onBack }) {
 
                                 return (
                                     <div
-                                        key={`${index}-${message.timestamp || index}`}
-                                        className={`flex gap-2 ${
-                                            isUser
-                                                ? "justify-end"
-                                                : "justify-start"
-                                        }`}
-                                    >
+    ref={
+        index === messages.length - 1
+            ? latestMessageRef
+            : null
+    }
+    key={`${index}-${message.timestamp || index}`}
+    className={`flex gap-2 ${
+        isUser
+            ? "justify-end"
+            : "justify-start"
+    }`}
+>
                                         {!isUser && (
                                             <div className="bg-pink-100 p-2 rounded-full h-fit">
                                                 <Bot
@@ -544,12 +992,7 @@ function WellnessTracker({ onBack }) {
                                                 )}
 
                                             {/* Previously selected answers */}
-                                            {isUser &&
-                                                message.selectedOptions?.length > 0 && (
-                                                    <div className="mt-2 text-sm">
-                                                        {message.selectedOptions.join(", ")}
-                                                    </div>
-                                                )}
+                                            
                                         </div>
 
                                         {isUser && (

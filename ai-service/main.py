@@ -1,6 +1,7 @@
 
 import os
 import json
+import time
 from typing import Literal
 
 from dotenv import load_dotenv
@@ -79,6 +80,68 @@ api_key = os.getenv("GEMINI_API_KEY")
 
 client = genai.Client(api_key=api_key) if api_key else None
 
+def generate_content_with_retry(
+    model,
+    contents,
+    config=None,
+    max_attempts=3
+):
+    """
+    Retry Gemini requests for temporary API failures.
+    Maximum 3 total attempts.
+    Waits 2 seconds, then 4 seconds between retries.
+    """
+
+    for attempt in range(max_attempts):
+
+        try:
+            if config is not None:
+                return client.models.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=config
+                )
+
+            return client.models.generate_content(
+                model=model,
+                contents=contents
+            )
+
+        except Exception as error:
+
+            error_text = str(error).upper()
+
+            retryable_errors = [
+                "429",
+                "500",
+                "502",
+                "503",
+                "504",
+                "UNAVAILABLE",
+                "RESOURCE_EXHAUSTED",
+                "INTERNAL",
+                "DEADLINE_EXCEEDED"
+            ]
+
+            should_retry = any(
+                code in error_text
+                for code in retryable_errors
+            )
+
+            if not should_retry or attempt == max_attempts - 1:
+                raise
+
+            wait_time = 2 ** (attempt + 1)
+
+            print(
+                f"Gemini temporary error. "
+                f"Retrying in {wait_time} seconds "
+                f"(attempt {attempt + 2}/{max_attempts})..."
+            )
+
+            time.sleep(wait_time)
+
+
 
 # --------------------------------------------------
 # RAG / CHROMADB SETUP
@@ -132,6 +195,7 @@ class WellnessRecord(BaseModel):
 class WellnessCoachRequest(BaseModel):
     waterMl: int = Field(ge=0)
     message: str = Field(min_length=1, max_length=2000)
+    previousQuestion: str = ""
     sleepHours: float = Field(ge=0, le=24)
     activityMinutes: int = Field(ge=0)
     mood: str
@@ -475,6 +539,20 @@ follow-up question when necessary.
 
 Never repeat questions already answered.
 
+
+FOLLOW-UP ANSWER HANDLING:
+
+- When the latest user message answers a previous
+  assistant question, treat it as an answer to that question.
+- Acknowledge the answer briefly and naturally.
+- Do not repeat the previous advice.
+- Do not restart the conversation.
+- Do not ask the same question again.
+- Use the answer together with previous conversation context.
+- Ask a new relevant question only when genuinely necessary.
+- If no clarification is needed, provide a useful next step.
+
+
 You are not a doctor:
 - Never diagnose.
 - Never prescribe medicines or dosages.
@@ -498,10 +576,10 @@ LATEST USER MESSAGE:
 Respond naturally, concisely and supportively.
 """
 
-        response = client.models.generate_content(
-            model=MODEL_NAME,
-            contents=prompt
-        )
+        response = generate_content_with_retry(
+    model=MODEL_NAME,
+    contents=prompt
+)
 
         if not response.text:
             raise Exception("Empty response from Gemini")
@@ -521,6 +599,77 @@ Respond naturally, concisely and supportively.
             status_code=500,
             detail="Unable to generate a response right now."
         )
+
+
+def detect_response_language(message, history=None, notes=""):
+    """
+    Detect the language used by the user.
+    Ignore automatic check-in messages.
+    """
+
+    history = history or []
+
+    automatic_messages = [
+        "i have just saved or updated my daily wellness check-in",
+        "please review my latest daily wellness data",
+        "please review my latest wellness data"
+    ]
+
+    candidates = []
+
+    if message:
+        candidates.append(message)
+
+    # Check recent user messages if current message is automatic
+    for item in reversed(history):
+        if item.role == "user":
+            candidates.append(item.text)
+
+    if notes:
+        candidates.append(notes)
+
+    for candidate in candidates:
+
+        if not candidate:
+            continue
+
+        text = candidate.strip()
+        lower_text = text.lower()
+
+        # Ignore automatic system-generated messages
+        if any(
+            phrase in lower_text
+            for phrase in automatic_messages
+        ):
+            continue
+
+        # Detect Hindi written in Devanagari
+        if any("\u0900" <= char <= "\u097F" for char in text):
+            return "Hindi"
+
+        # Detect commonly used Hinglish words
+        hinglish_words = {
+            "hai", "hain", "ho", "hua", "hui",
+            "mujhe", "mera", "meri", "mere",
+            "nahi", "nahin", "kyun", "kyu",
+            "kya", "kaise", "kab", "kyunki",
+            "bahut", "thoda", "accha", "acha",
+            "lagta", "lagti", "raha", "rahi",
+            "rahe", "kar", "kr", "tha", "thi"
+        }
+
+        words = set(lower_text.replace(",", " ").replace(".", " ").split())
+
+        matching_words = words.intersection(hinglish_words)
+
+        if len(matching_words) >= 2:
+            return "Hinglish"
+
+        # English is the default
+        return "English"
+
+    return "English"
+
 
 
 # --------------------------------------------------
@@ -566,6 +715,21 @@ def wellness_coach(request: WellnessCoachRequest):
         }
 
     try:
+
+        response_language = detect_response_language(
+            request.message,
+            request.history,
+            request.notes
+        )
+
+        print("\n========== WELLNESS DEBUG ==========")
+        print("LATEST MESSAGE:", request.message)
+        print("CURRENT NOTES:", request.notes)
+        print("WELLNESS HISTORY:", request.wellnessHistory)
+        print("CONVERSATION HISTORY:", request.history)
+        print("====================================\n")
+        print("Detected wellness response language:", response_language)
+
 
         # ------------------------------------------
         # 1. PREVIOUS CONVERSATION
@@ -679,16 +843,53 @@ Use exactly this structure:
   "nextStep": "continue"
 }}
 
+
+
+
 ==================================================
 1. LANGUAGE AND COMMUNICATION
 ==================================================
 
-- Reply in the same language as the latest user message.
-- Support Hindi, English and Hinglish.
-- Use simple, natural and empathetic language.
-- Avoid robotic or repetitive responses.
-- Acknowledge what the user actually said.
-- Keep responses concise and easy to understand.
+The required response language is: {response_language}
+
+STRICT LANGUAGE RULES:
+
+- Follow the detected response language.
+- English means respond entirely in simple English.
+- Hindi means respond in natural Hindi.
+- Hinglish means respond in natural Roman Hindi mixed with English.
+- Do not randomly switch languages.
+- Do not use Hindi merely because the user is from India.
+- Do not use English merely because an automatic system message is in English.
+- Give priority to the user's actual messages and notes.
+- Keep medical terms understandable.
+- Maintain the same language throughout the response.
+- Use short sentences and simple words.
+- Avoid long paragraphs.
+- Use bullet points when giving multiple suggestions.
+- Keep the response concise and empathetic.
+
+
+==================================================
+1A. RESPONSE LENGTH AND READABILITY
+==================================================
+
+- Keep the main response between 2 and 4 short sentences.
+- Prefer 40-80 words for an ordinary response.
+- Use bullet points for practical suggestions.
+- Give only 2-3 relevant suggestions at a time.
+- Avoid repeating the user's entire message.
+- Do not explain the same point in different words.
+- Avoid unnecessary medical background information.
+- Do not give long lists of possible diseases.
+- Use simple and easy-to-understand language.
+- Ask at most ONE follow-up question.
+- Do not add a question just to continue the conversation.
+- If the user says they feel better, acknowledge it
+  without asking unnecessary questions.
+- If urgent medical guidance is needed, prioritize
+  safety even if the response becomes longer.
+
 
 ==================================================
 2. NO UNSUPPORTED ASSUMPTIONS
@@ -767,60 +968,58 @@ IMPORTANT INSTRUCTIONS:
 - Use calculated analysis along with actual daily records.
 - Do not contradict the calculated values.
 
+
 ==================================================
 5. CONTEXTUAL FOLLOW-UP QUESTIONS
 ==================================================
 
-Ask at most ONE question at a time.
+Before asking any question, carefully review the
+ENTIRE available previous conversation.
 
-Choose the question based on:
-- Latest user message.
-- Previous user answers.
-- Previous assistant questions.
-- Recent wellness history.
-- Calculated patterns.
+Identify:
+
+1. Questions previously asked by the assistant.
+2. Answers already provided by the user.
+3. Questions that are still unanswered.
+4. Symptoms and details already explained.
+5. Any changes or updates mentioned by the user.
+
+STRICT RULES:
+
+- Never ask a question that the user has already answered.
+- Never repeat the same question using different words.
+- Do not ask for information already available
+  in the conversation or wellness records.
+- Do not restart the conversation unnecessarily.
+- Do not ask multiple questions in one response.
+- Ask only for genuinely missing information.
+- If the user has answered the previous question,
+  acknowledge the answer before proceeding.
+- If no clarification is needed, set question to null.
+- Do not keep asking questions when the user only
+  needs practical guidance.
+
+QUESTION PRIORITY:
+
+Choose the most useful missing information based on:
+- The user's latest concern.
+- Previously provided answers.
 - Relevant symptoms.
+- Recent wellness records.
+- Safety considerations.
 
-Never repeat an already answered question.
+If the user reports improvement:
+- Acknowledge the improvement.
+- Do not repeat previous symptom questions.
+- Give a short supportive response.
 
-Example 1:
+If symptoms are persistent, worsening or concerning:
+- Recommend appropriate professional evaluation.
+- Do not delay medical care by asking unnecessary
+  follow-up questions.
 
-User: "I slept extra. I didn't realise."
+Ask at most ONE relevant question.
 
-Acknowledge that occasional extra sleep can happen.
-Ask how the user felt after waking up.
-
-Possible options:
-- I felt fresh and energetic.
-- I still felt tired.
-- I still felt sleepy.
-- I had a headache or heaviness.
-- Other.
-
-Do not assume stress caused it.
-
-Example 2:
-
-User: "I still feel tired after sleeping."
-
-Ask about sleep quality or how long the fatigue
-has been happening, if that information is missing.
-
-Example 3:
-
-User: "I have been feeling tired for a week."
-
-Consider whether the user has already explained
-associated symptoms or daily-life impact.
-
-Ask only for information that is still missing.
-
-Example 4:
-
-User: "I am feeling better now."
-
-Acknowledge the improvement.
-Do not continue asking unnecessary questions.
 
 ==================================================
 6. QUESTION AND OPTION RULES
@@ -837,24 +1036,60 @@ Do not continue asking unnecessary questions.
 
 Never assume the user has a medical condition.
 
+
 ==================================================
-7. MEDICAL SAFETY
+7. MEDICAL SAFETY AND POSSIBLE HEALTH CONDITIONS
 ==================================================
 
-- Never diagnose.
+You may provide preliminary health information by
+explaining possible conditions associated with the
+symptoms reported by the user.
+
+IMPORTANT RULES:
+
+- Never present a possible condition as a confirmed diagnosis.
+- Use phrases such as "could be associated with",
+  "one possible explanation" or "may be related to".
+- Mention possible conditions only when supported by
+  the reported symptoms and retrieved medical knowledge.
+- Do not suggest a disease based only on water intake,
+  sleep, activity or mood averages.
+- Do not list multiple diseases unnecessarily.
+- Explain briefly why a possibility may be relevant.
+- Mention when symptoms can have several different causes.
+- Do not invent medical facts or retrieved sources.
+- If evidence is insufficient, explain that more
+  information or professional evaluation is needed.
 - Never prescribe medicines or dosages.
 - Never advise stopping prescribed medication.
 - Do not suggest unnecessary medical tests.
-- Do not create fear by listing multiple diseases.
+
+SYMPTOM ASSESSMENT:
+
+When the user reports a health concern:
+
+1. Identify the symptoms explicitly reported.
+2. Consider their duration and severity only when provided.
+3. Review relevant wellness records and previous answers.
+4. Use retrieved medical information to identify
+   relevant possible explanations.
+5. Ask at most ONE important follow-up question
+   if essential information is missing.
+6. Explain appropriate next steps.
+
+DOCTOR CONSULTATION:
+
 - Recommend professional evaluation for persistent,
   worsening or concerning symptoms.
-- Encourage urgent medical care for emergency
-  warning signs.
+- Suggest an appropriate healthcare professional
+  when relevant.
+- Never delay urgent medical care with follow-up questions.
+- For emergency warning signs, prioritize immediate
+  medical assistance.
 
-Use retrieved medical information only when relevant.
+Remember: This is preliminary health information,
+not a medical diagnosis.
 
-If relevant medical information is unavailable,
-do not invent facts or pretend that RAG retrieved them.
 
 ==================================================
 8. WOMEN'S WELLNESS
@@ -894,6 +1129,49 @@ Do not:
 
 Use previous answers to decide the next step.
 
+
+==================================================
+9A. CURRENT VS HISTORICAL SYMPTOMS
+==================================================
+
+Strictly distinguish between current symptoms and
+symptoms mentioned in previous conversations.
+
+1. The latest user message has the highest priority
+   for understanding the user's current concern.
+
+2. Previous conversation is historical context.
+   A symptom mentioned earlier must NOT automatically
+   be treated as a current symptom.
+
+3. Only describe a symptom as CURRENT if:
+   - The user mentions it in the latest message, OR
+   - The user explicitly confirms that it is still
+     present, OR
+   - Current wellness notes clearly report it.
+
+4. If a symptom was mentioned only in an older
+   conversation, treat it as HISTORICAL.
+
+5. Never assume that an old symptom is continuing,
+   worsening, or occurring again without confirmation.
+
+6. Never invent symptom duration, severity, frequency,
+   or changes.
+
+7. If historical information is relevant, clearly
+   identify it as previously mentioned rather than
+   describing it as a current symptom.
+
+8. If the current status is unknown, do not make
+   assumptions. Give guidance based on the latest
+   confirmed information.
+
+9. Do not ask the user to reconfirm old symptoms
+   unless that information is genuinely necessary
+   for safe and relevant guidance.
+
+
 ==================================================
 10. PRACTICAL WELLNESS GUIDANCE
 ==================================================
@@ -931,6 +1209,22 @@ PREVIOUS CONVERSATION
 
 {conversation}
 
+NEVER REPEAT QUESTIONS ALREADY ANSWERED.
+
+FOLLOW-UP ANSWER HANDLING:
+
+- When the latest user message answers a previous
+  assistant question, treat it as an answer to that question.
+- Identify the previous question using conversation history.
+- Acknowledge the answer briefly and naturally.
+- Do not repeat the previous advice.
+- Do not restart the conversation.
+- Do not ask the same question again.
+- Use the answer together with previous conversation context.
+- Ask a new relevant question only when genuinely necessary.
+- If no clarification is needed, provide a useful next step.
+- Never assume that a short answer is a new health concern.
+
 ==================================================
 LATEST USER MESSAGE
 ==================================================
@@ -942,6 +1236,22 @@ RETRIEVED MEDICAL KNOWLEDGE
 ==================================================
 
 {rag_context}
+
+
+==================================================
+MANDATORY RESPONSE LANGUAGE
+==================================================
+
+The final response MUST be written in:
+{response_language}
+
+This instruction has priority over the language
+used in previous conversation messages.
+
+Previous conversation is provided only for context.
+Do not copy its language if it differs from the
+required response language.
+
 
 ==================================================
 FINAL VALIDATION
@@ -958,7 +1268,11 @@ Before responding, verify:
 7. Are the options relevant?
 8. Have I avoided diagnosis and prescriptions?
 9. Is the JSON valid?
-
+10. Did I distinguish current symptoms from historical
+    symptoms?
+11. Did I avoid presenting an old symptom as current
+    without explicit confirmation?
+12. Did I avoid inventing symptom duration or severity?
 Return ONLY the JSON object.
 """
 
@@ -966,14 +1280,14 @@ Return ONLY the JSON object.
         # 5. GENERATE STRUCTURED RESPONSE
         # ------------------------------------------
 
-        response = client.models.generate_content(
-            model=MODEL_NAME,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0.4
-            )
-        )
+        response = generate_content_with_retry(
+    model=MODEL_NAME,
+    contents=prompt,
+    config=types.GenerateContentConfig(
+        response_mime_type="application/json",
+        temperature=0.4
+    )
+)
 
         if not response.text:
             raise Exception("Empty response from Gemini")
