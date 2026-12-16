@@ -162,6 +162,115 @@ router.post("/:id/messages", protect, async (req, res) => {
 });
 
 
+// Send message to Femmely AI and save the conversation
+router.post("/:id/chat", protect, async (req, res) => {
+  try {
+    const { message, history = [] } = req.body;
+
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid conversation ID",
+      });
+    }
+
+    if (typeof message !== "string" || !message.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Message is required",
+      });
+    }
+
+    const conversation = await Conversation.findOne({
+      _id: req.params.id,
+      user: req.user.id,
+    });
+
+    if (!conversation) {
+      return res.status(404).json({
+        success: false,
+        message: "Conversation not found",
+      });
+    }
+
+    const safeHistory = Array.isArray(history)
+      ? history
+          .filter(
+            (item) =>
+              ["user", "assistant"].includes(item.role) &&
+              typeof item.text === "string"
+          )
+          .slice(-10)
+          .map((item) => ({
+            role: item.role,
+            text: item.text,
+          }))
+      : [];
+
+    const aiResponse = await fetch(
+      `${process.env.AI_SERVICE_URL || "http://127.0.0.1:8000"}/api/chat`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          message: message.trim(),
+          history: safeHistory,
+        }),
+      }
+    );
+
+    const aiData = await aiResponse.json();
+
+    if (!aiResponse.ok || !aiData.success || !aiData.reply) {
+      console.error("AI service error:", aiData);
+
+      return res.status(502).json({
+        success: false,
+        message: "Femmely AI could not generate a response.",
+      });
+    }
+
+    conversation.messages.push({
+      role: "user",
+      text: message.trim(),
+    });
+
+    conversation.messages.push({
+      role: "assistant",
+      text: aiData.reply,
+      emergency: aiData.emergency === true,
+      sources: Array.isArray(aiData.sources)
+        ? aiData.sources
+        : [],
+    });
+
+    if (conversation.title === "New Conversation") {
+      conversation.title = message.trim().slice(0, 50);
+    }
+
+    await conversation.save();
+
+    res.json({
+      success: true,
+      reply: aiData.reply,
+      emergency: aiData.emergency === true,
+      sources: aiData.sources || [],
+      conversation,
+    });
+  } catch (error) {
+    console.error("AI chat integration error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Unable to process your message.",
+    });
+  }
+});
+
+
+
 // Delete a conversation
 router.delete("/:id", protect, async (req, res) => {
   try {

@@ -30,7 +30,9 @@ const appointmentRoutes = require("./routes/appointmentRoute");
 app.use("/api/appointments", appointmentRoutes);
 
 const videoRoutes = require("./routes/video");
+const wellnessRoutes = require("./routes/wellness");
 app.use("/api/video", videoRoutes);
+app.use("/api/wellness", wellnessRoutes);
 
 app.get("/api/health", (req, res) => res.json({ status: "ok", app: "Femmely" }));
 

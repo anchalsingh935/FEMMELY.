@@ -16,12 +16,14 @@ import ChatAssistant from "./ChatAssistant";
 import ChatHistory from "./ChatHistory";
 import FindDoctors from "./FindDoctors";
 import MyAppointments from "./MyAppointments";
+import WellnessTracker from "./WellnessTracker";
 function Dashboard({ onLogout, user }) {
     const [showChat, setShowChat] = useState(false);
     const [showHistory, setShowHistory] = useState(false);
     const [selectedConversationId, setSelectedConversationId] = useState(null);
     const [showDoctors, setShowDoctors] = useState(false);
     const [showAppointments, setShowAppointments] = useState(false);
+    const [showWellness, setShowWellness] = useState(false);
 
     if (showChat) {
         return (
@@ -56,6 +58,13 @@ function Dashboard({ onLogout, user }) {
             />
         );
     }
+    if (showWellness) {
+    return (
+        <WellnessTracker
+            onBack={() => setShowWellness(false)}
+        />
+    );
+}
 
     return (
         <div className="min-h-screen bg-[#fff8f7] flex">
@@ -105,10 +114,13 @@ function Dashboard({ onLogout, user }) {
                         My Appointments
                     </button>
 
-                    <a className="flex items-center gap-3 text-gray-600 p-3 rounded-xl hover:bg-pink-50">
-                        <BookHeart size={20} />
-                        My Health Space
-                    </a>
+                    <button
+    onClick={() => setShowWellness(true)}
+    className="w-full flex items-center gap-3 text-gray-600 p-3 rounded-xl hover:bg-pink-50"
+>
+    <BookHeart size={20} />
+    My Health Space
+</button>
 
                 </nav>
 
@@ -247,9 +259,12 @@ function Dashboard({ onLogout, user }) {
                             Keep track of your personal wellness journey.
                         </p>
 
-                        <button className="text-pink-600 font-semibold flex items-center gap-2">
-                            Explore My Space <ArrowRight size={16} />
-                        </button>
+                        <button
+    onClick={() => setShowWellness(true)}
+    className="text-pink-600 font-semibold flex items-center gap-2"
+>
+    Explore My Space <ArrowRight size={16} />
+</button>
                     </div>
 
                 </section>

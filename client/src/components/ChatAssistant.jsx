@@ -16,7 +16,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 const CONVERSATION_API = "http://localhost:5000/api/conversations";
-const AI_API = "http://127.0.0.1:8000/api/chat";
+
 
 const welcomeMessage = {
   role: "assistant",
@@ -238,7 +238,6 @@ function ChatAssistant({ onBack, conversationId: initialConversationId = null })
       alert(error.message);
     }
   };
-
   // Send message
   const handleSend = async (e) => {
     e.preventDefault();
@@ -254,6 +253,11 @@ function ChatAssistant({ onBack, conversationId: initialConversationId = null })
       return;
     }
 
+    const previousMessages = messages.filter(
+      (msg) =>
+        msg.role === "user" || msg.role === "assistant"
+    );
+
     setMessages((prev) => [
       ...prev,
       { role: "user", text: userMessage },
@@ -267,56 +271,50 @@ function ChatAssistant({ onBack, conversationId: initialConversationId = null })
 
       if (!currentId) {
         currentId = await createConversation(token);
-        setActiveConversationId(currentId);
       }
 
-      await saveMessage(currentId, "user", userMessage, token);
-
-      const response = await fetch(AI_API, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          message: userMessage,   
-          history: messages
-            .filter((msg) => msg.role === "user" || msg.role === "assistant")
-            .slice(-10)
-            .map((msg) => ({
-              role: msg.role,
-              text: msg.text,
-            })),
-        }),
-      });
+      const response = await fetch(
+        `${CONVERSATION_API}/${currentId}/chat`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            message: userMessage,
+            history: previousMessages
+              .slice(-10)
+              .map((msg) => ({
+                role: msg.role,
+                text: msg.text,
+              })),
+          }),
+        }
+      );
 
       const data = await response.json();
 
-      if (!response.ok) {
-        throw new Error(data.detail || "Unable to get AI response");
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Unable to get AI response"
+        );
       }
 
-      const assistantReply = data.reply;
-      const isEmergency = data.emergency === true;
-      const sources = Array.isArray(data.sources) ? data.sources : [];
+      setActiveConversationId(currentId);
 
-      await saveMessage(
-        currentId,
-        "assistant",
-        assistantReply,
-        token,
-        isEmergency,
-        sources
+      setMessages(
+        data.conversation?.messages || [
+          ...previousMessages,
+          { role: "user", text: userMessage },
+          {
+            role: "assistant",
+            text: data.reply,
+            emergency: data.emergency,
+            sources: data.sources || [],
+          },
+        ]
       );
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          text: assistantReply,
-          emergency: isEmergency,
-          sources: sources,
-        },
-      ]);
 
       await fetchConversations();
 
@@ -334,6 +332,7 @@ function ChatAssistant({ onBack, conversationId: initialConversationId = null })
       setLoading(false);
     }
   };
+
 
   return (
     <div className="min-h-screen h-screen bg-[#fff8f7] flex overflow-hidden">
